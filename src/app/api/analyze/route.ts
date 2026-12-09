@@ -11,6 +11,8 @@ import { AnalyzeRequestSchema } from "@/lib/schemas";
 
 const MAX_PAYLOAD_BYTES = 250 * 1024;
 
+export const maxDuration = 30;
+
 function extractClientIp(request: Request): string {
   const forwardedFor = request.headers.get("x-forwarded-for");
   if (forwardedFor) {

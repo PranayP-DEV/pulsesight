@@ -9,6 +9,7 @@ import {
 
 const DEFAULT_MODEL = "gemini-3.5-flash-lite";
 const MAX_NOTES_CHARS = 12_000;
+const GEMINI_TIMEOUT_MS = 25_000;
 
 const geminiResponseSchema: Schema = {
   type: Type.OBJECT,
@@ -283,9 +284,12 @@ export async function generateIntelligence(params: {
   unstructuredNotes: string;
 }): Promise<IntelligenceResult> {
   const { datasetName, analytics, unstructuredNotes } = params;
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  const apiKey = process.env.GEMINI_API_KEY?.trim().replace(/^["']|["']$/g, "");
 
   if (!apiKey || apiKey === "your_gemini_api_key_here") {
+    console.warn(
+      "[PulseSight] GEMINI_API_KEY missing in runtime env; using deterministic-fallback."
+    );
     return {
       intelligence: buildDeterministicIntelligence(
         datasetName,
@@ -311,8 +315,14 @@ export async function generateIntelligence(params: {
     clippedNotes || "(No unstructured notes provided.)",
   ].join("\n");
 
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), GEMINI_TIMEOUT_MS);
+
   try {
-    const ai = new GoogleGenAI({ apiKey });
+    const ai = new GoogleGenAI({
+      apiKey,
+      httpOptions: { timeout: GEMINI_TIMEOUT_MS },
+    });
     const response = await ai.models.generateContent({
       model: DEFAULT_MODEL,
       contents: prompt,
@@ -320,6 +330,7 @@ export async function generateIntelligence(params: {
         responseMimeType: "application/json",
         responseSchema: geminiResponseSchema,
         temperature: 0.2,
+        abortSignal: controller.signal,
       },
     });
 
@@ -365,5 +376,7 @@ export async function generateIntelligence(params: {
       ),
       mode: "deterministic-fallback",
     };
+  } finally {
+    clearTimeout(timeoutId);
   }
 }
