@@ -16,9 +16,9 @@ PulseSight fuses quantitative CSV time-series data with unstructured operational
 2. **Statistical Engine & What-If Simulator (`src/lib/analytics.ts`)**
    Computes mean, sample standard deviation, 7-point trailing moving average, z-score anomalies (`|z| >= 2.0` warning, `|z| >= 2.8` critical), least-squares linear regression forecasts (3–30 day horizon, default 14) with 95% prediction intervals, and pure client-side `simulateWhatIf`.
 3. **Hardened API, Cache & Rate Limiter (`src/lib/cache.ts`, `src/app/api/analyze/route.ts`)**
-   Enforces a 250 KB payload cap, per-IP sliding-window rate limiting (`analyzeRateLimiter`), Zod validation, and a bounded 50-entry SHA-256 LRU cache (`analysisCache`) returning `X-Cache: HIT` or `X-Cache: MISS`.
+   Enforces a 250 KB payload cap, per-IP sliding-window rate limiting (`analyzeRateLimiter`), Zod validation, `maxDuration = 30`, and a bounded 50-entry SHA-256 LRU cache (`analysisCache`) returning `X-Cache: HIT` or `X-Cache: MISS`.
 4. **Structured AI Synthesis & Fallback (`src/lib/gemini.ts`, `src/lib/schemas.ts`)**
-   Calls `GoogleGenAI` (`@google/genai`, `gemini-2.5-flash`) server-side with only the compact statistical digest and clipped notes (`<= 12,000` chars), enforcing `responseMimeType: "application/json"`, `responseSchema`, and `IntelligenceOutputSchema` Zod validation. Falls back to `deterministic-fallback` when `GEMINI_API_KEY` is absent or an API/validation error occurs.
+   Calls `GoogleGenAI` (`@google/genai`, `gemini-3.5-flash-lite`, 25s timeout) server-side with only the compact statistical digest and clipped notes (`<= 12,000` chars), enforcing `responseMimeType: "application/json"`, `responseSchema`, and `IntelligenceOutputSchema` Zod validation. Falls back to `deterministic-fallback` when `GEMINI_API_KEY` is absent or an API/validation error occurs.
 
 ---
 
