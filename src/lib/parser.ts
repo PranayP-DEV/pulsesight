@@ -140,6 +140,12 @@ export function parseTimeSeriesCsv(csvText: string): ParsedCsvRow[] {
       throw new CsvParseError(`Row ${rowIdx + 1} is missing a date value.`);
     }
 
+    if (!Number.isFinite(Date.parse(rawDate))) {
+      throw new CsvParseError(
+        `Row ${rowIdx + 1} has an invalid date value: "${rawDate}".`
+      );
+    }
+
     const numericValue = Number(rawValue);
     if (!rawValue || !Number.isFinite(numericValue)) {
       throw new CsvParseError(
