@@ -13,6 +13,9 @@ const MAX_NOTES_CHARS = 12_000;
 const GEMINI_TIMEOUT_MS = 25_000;
 const GEMINI_TEMPERATURE = 0.2;
 const MAX_ERROR_LOG_CHARS = 240;
+const TRANSIENT_RETRY_DELAY_MS = 1_200;
+const MIN_RISK_SCORE = 0;
+const MAX_RISK_SCORE = 100;
 
 const geminiResponseSchema: Schema = {
   type: Type.OBJECT,
@@ -150,6 +153,126 @@ function buildAnalysisPrompt(
   ].join("\n");
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function trimString(value: unknown): unknown {
+  return typeof value === "string" ? value.trim() : value;
+}
+
+/**
+ * Coerces minor LLM formatting variations (whitespace, casing, float/out-of-range
+ * risk scores) before strict Zod validation.
+ */
+export function normalizeRawIntelligence(raw: unknown): unknown {
+  if (!isRecord(raw)) {
+    return raw;
+  }
+
+  const correlations = Array.isArray(raw.crossSourceCorrelations)
+    ? raw.crossSourceCorrelations.map((item) => {
+        if (!isRecord(item)) return item;
+        return {
+          ...item,
+          metricDate: trimString(item.metricDate),
+          metricSignal: trimString(item.metricSignal),
+          qualitativeEvidence: trimString(item.qualitativeEvidence),
+          confidence:
+            typeof item.confidence === "string"
+              ? item.confidence.trim().toLowerCase()
+              : item.confidence,
+          explanation: trimString(item.explanation),
+        };
+      })
+    : raw.crossSourceCorrelations;
+
+  const riskForecast = isRecord(raw.riskForecast)
+    ? {
+        ...raw.riskForecast,
+        overallRiskScore:
+          typeof raw.riskForecast.overallRiskScore === "number" &&
+          Number.isFinite(raw.riskForecast.overallRiskScore)
+            ? Math.min(
+                MAX_RISK_SCORE,
+                Math.max(
+                  MIN_RISK_SCORE,
+                  Math.round(raw.riskForecast.overallRiskScore)
+                )
+              )
+            : raw.riskForecast.overallRiskScore,
+        riskLevel:
+          typeof raw.riskForecast.riskLevel === "string"
+            ? raw.riskForecast.riskLevel.trim().toLowerCase()
+            : raw.riskForecast.riskLevel,
+        trendDirection:
+          typeof raw.riskForecast.trendDirection === "string"
+            ? raw.riskForecast.trendDirection.trim().toLowerCase()
+            : raw.riskForecast.trendDirection,
+        rationale: trimString(raw.riskForecast.rationale),
+      }
+    : raw.riskForecast;
+
+  const recommendedActions = Array.isArray(raw.recommendedActions)
+    ? raw.recommendedActions.map((item) => {
+        if (!isRecord(item)) return item;
+        return {
+          ...item,
+          priority:
+            typeof item.priority === "string"
+              ? item.priority.trim().toUpperCase()
+              : item.priority,
+          title: trimString(item.title),
+          action: trimString(item.action),
+          expectedImpact: trimString(item.expectedImpact),
+          timeframe: trimString(item.timeframe),
+        };
+      })
+    : raw.recommendedActions;
+
+  return {
+    ...raw,
+    executiveSummary: trimString(raw.executiveSummary),
+    crossSourceCorrelations: correlations,
+    riskForecast,
+    recommendedActions,
+  };
+}
+
+function isTransientGeminiError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  return /\b(429|503)\b|RESOURCE_EXHAUSTED|UNAVAILABLE/i.test(message);
+}
+
+async function callGeminiOnce(apiKey: string, prompt: string): Promise<string> {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), GEMINI_TIMEOUT_MS);
+
+  try {
+    const ai = new GoogleGenAI({
+      apiKey,
+      httpOptions: { timeout: GEMINI_TIMEOUT_MS },
+    });
+    const response = await ai.models.generateContent({
+      model: DEFAULT_MODEL,
+      contents: prompt,
+      config: {
+        responseMimeType: "application/json",
+        responseSchema: geminiResponseSchema,
+        temperature: GEMINI_TEMPERATURE,
+        abortSignal: controller.signal,
+      },
+    });
+    const rawText = response.text?.trim();
+    if (!rawText) {
+      throw new Error("Empty response from Gemini.");
+    }
+    return rawText;
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
+
 /**
  * Generates cross-source intelligence using Google GenAI Structured Outputs,
  * falling back deterministically if unavailable or invalid.
@@ -177,32 +300,28 @@ export async function generateIntelligence(params: {
   }
 
   const prompt = buildAnalysisPrompt(datasetName, analytics, unstructuredNotes);
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), GEMINI_TIMEOUT_MS);
 
   try {
-    const ai = new GoogleGenAI({
-      apiKey,
-      httpOptions: { timeout: GEMINI_TIMEOUT_MS },
-    });
-    const response = await ai.models.generateContent({
-      model: DEFAULT_MODEL,
-      contents: prompt,
-      config: {
-        responseMimeType: "application/json",
-        responseSchema: geminiResponseSchema,
-        temperature: GEMINI_TEMPERATURE,
-        abortSignal: controller.signal,
-      },
-    });
-
-    const rawText = response.text?.trim();
-    if (!rawText) {
-      throw new Error("Empty response from Gemini.");
+    let rawText: string;
+    try {
+      rawText = await callGeminiOnce(apiKey, prompt);
+    } catch (firstError) {
+      if (
+        process.env.NODE_ENV !== "test" &&
+        isTransientGeminiError(firstError)
+      ) {
+        await new Promise((resolve) =>
+          setTimeout(resolve, TRANSIENT_RETRY_DELAY_MS)
+        );
+        rawText = await callGeminiOnce(apiKey, prompt);
+      } else {
+        throw firstError;
+      }
     }
 
     const parsedJson: unknown = JSON.parse(rawText);
-    const validated = IntelligenceOutputSchema.safeParse(parsedJson);
+    const normalized = normalizeRawIntelligence(parsedJson);
+    const validated = IntelligenceOutputSchema.safeParse(normalized);
     if (!validated.success) {
       const issuePaths = validated.error.issues
         .map((issue) => issue.path.join(".") || "root")
@@ -238,7 +357,5 @@ export async function generateIntelligence(params: {
       ),
       mode: "deterministic-fallback",
     };
-  } finally {
-    clearTimeout(timeoutId);
   }
 }

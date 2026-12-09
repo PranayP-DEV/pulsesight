@@ -207,9 +207,36 @@ describe("POST /api/analyze", () => {
 
     const sdkErrRes = await POST(makeJsonRequest(errPayload));
     expect(sdkErrRes.status).toBe(200);
+    expect(sdkErrRes.headers.get("X-Cache")).toBe("MISS");
     const sdkErrBody = (await sdkErrRes.json()) as {
       meta: { mode: string };
     };
     expect(sdkErrBody.meta.mode).toBe("deterministic-fallback");
+  });
+
+  it("does not cache deterministic-fallback responses on repeat requests", async () => {
+    mockGenerateContent.mockRejectedValueOnce(new Error("503 UNAVAILABLE"));
+    mockGenerateContent.mockResolvedValueOnce({ text: MOCK_GEMINI_JSON });
+
+    const payload = JSON.stringify({
+      datasetName: "No Fallback Cache Poisoning",
+      csvText: VALID_CSV,
+      unstructuredNotes: "[2026-11-07] Payment gateway timeout.",
+      horizonDays: 14,
+    });
+
+    const first = await POST(makeJsonRequest(payload));
+    expect(first.status).toBe(200);
+    expect(first.headers.get("X-Cache")).toBe("MISS");
+    const firstBody = (await first.json()) as { meta: { mode: string } };
+    expect(firstBody.meta.mode).toBe("deterministic-fallback");
+
+    // Second identical request must not hit cache from fallback and should recover via Gemini
+    const second = await POST(makeJsonRequest(payload));
+    expect(second.status).toBe(200);
+    expect(second.headers.get("X-Cache")).toBe("MISS");
+    const secondBody = (await second.json()) as { meta: { mode: string } };
+    expect(secondBody.meta.mode).toBe("gemini");
+    expect(mockGenerateContent).toHaveBeenCalledTimes(2);
   });
 });

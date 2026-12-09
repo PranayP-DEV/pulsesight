@@ -158,7 +158,9 @@ export async function POST(request: Request): Promise<NextResponse> {
     unstructuredNotes: input.unstructuredNotes,
   });
 
-  analysisCache.set(cacheKey, { analytics, intelligence, mode });
+  if (mode !== "deterministic-fallback") {
+    analysisCache.set(cacheKey, { analytics, intelligence, mode });
+  }
 
   return NextResponse.json(
     {

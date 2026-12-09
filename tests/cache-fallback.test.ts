@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { computeAnalytics } from "@/lib/analytics";
 import { LruCache, SlidingWindowRateLimiter } from "@/lib/cache";
 import { buildDeterministicIntelligence } from "@/lib/fallback";
+import { normalizeRawIntelligence } from "@/lib/gemini";
+import { IntelligenceOutputSchema } from "@/lib/schemas";
 
 describe("LruCache & SlidingWindowRateLimiter edge branches", () => {
   it("validates maxSize, evicts least-recently-used entry, and updates LRU order on get", () => {
@@ -84,5 +86,49 @@ describe("buildDeterministicIntelligence branches", () => {
     expect(result.crossSourceCorrelations[0]?.qualitativeEvidence).toContain(
       "11-19"
     );
+  });
+});
+
+describe("normalizeRawIntelligence", () => {
+  it("normalizes casing, whitespace, and out-of-range/float risk scores", () => {
+    const raw = {
+      executiveSummary: "  Summary with padding.  ",
+      crossSourceCorrelations: [
+        {
+          metricDate: " 2026-11-18 ",
+          metricSignal: " Drop ",
+          qualitativeEvidence: " TLS timeout ",
+          confidence: " HIGH ",
+          explanation: " Gateway outage. ",
+        },
+      ],
+      riskForecast: {
+        overallRiskScore: 104.6,
+        riskLevel: " CRITICAL ",
+        trendDirection: " Deteriorating ",
+        rationale: " Sharp drop. ",
+      },
+      recommendedActions: [
+        {
+          priority: " p0 ",
+          title: " Fix TLS ",
+          action: " Rotate cert ",
+          expectedImpact: " Restores checkout ",
+          timeframe: " 1h ",
+        },
+      ],
+    };
+
+    const parsed = IntelligenceOutputSchema.safeParse(
+      normalizeRawIntelligence(raw)
+    );
+    expect(parsed.success).toBe(true);
+    if (parsed.success) {
+      expect(parsed.data.riskForecast.overallRiskScore).toBe(100);
+      expect(parsed.data.riskForecast.riskLevel).toBe("critical");
+      expect(parsed.data.riskForecast.trendDirection).toBe("deteriorating");
+      expect(parsed.data.crossSourceCorrelations[0]?.confidence).toBe("high");
+      expect(parsed.data.recommendedActions[0]?.priority).toBe("P0");
+    }
   });
 });
