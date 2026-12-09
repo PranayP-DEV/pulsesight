@@ -57,7 +57,7 @@ PulseSight fuses quantitative CSV time-series data with unstructured operational
 | Check | Command | Verified Result |
 | --- | --- | --- |
 | Unit, API & A11y Tests | `npm test` | Passed — 4 suites, 24/24 tests (`tests/parser.test.ts`, `tests/analytics.test.ts`, `tests/api-analyze.test.ts`, `tests/accessibility.test.tsx`) |
-| Domain Coverage (`src/lib/`) | `npm run test:coverage` | Passed — 90.99% statements, 73.63% branches, 90.24% functions, 91.4% lines |
+| Domain Coverage (`src/lib/`) | `npm run test:coverage` | Passed — 90.09% statements, 72.46% branches, 86.04% functions, 90.72% lines |
 | TypeScript Strict Check | `npx tsc --noEmit` | Passed — exit 0 (`strict: true`, `noUncheckedIndexedAccess: true`) |
 | ESLint | `npm run lint` | Passed — exit 0 (0 errors, 0 warnings) |
 | Production Build | `npm run build` | Passed — exit 0 (`/` static, `/api/analyze` dynamic) |
