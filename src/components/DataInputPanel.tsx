@@ -2,10 +2,9 @@
 
 import { useState, type ChangeEvent, type FormEvent } from "react";
 import { DEMO_DATASETS, type DemoDataset } from "@/lib/demo-datasets";
+import { FOCUS_RING_CLASS as FOCUS_RING } from "@/lib/format";
 
 const MAX_CSV_BYTES = 200_000;
-const FOCUS_RING =
-  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-700";
 
 export interface DataInputPanelProps {
   selectedScenarioId: string | null;

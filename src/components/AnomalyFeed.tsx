@@ -1,22 +1,13 @@
 "use client";
 
 import type { AnomalyPoint } from "@/lib/analytics";
+import { formatMetricValue } from "@/lib/format";
 import type { CrossSourceCorrelation } from "@/lib/schemas";
 
 export interface AnomalyFeedProps {
   anomalies: readonly AnomalyPoint[];
   correlations: readonly CrossSourceCorrelation[];
   unit?: string;
-}
-
-function formatValue(value: number, unit?: string): string {
-  const formatted = Number.isInteger(value)
-    ? value.toLocaleString("en-US")
-    : value.toLocaleString("en-US", { maximumFractionDigits: 2 });
-  if (!unit) return formatted;
-  if (unit === "USD") return `$${formatted}`;
-  if (unit === "%") return `${formatted}%`;
-  return `${formatted} ${unit}`;
 }
 
 export function AnomalyFeed({
@@ -107,7 +98,7 @@ export function AnomalyFeed({
                   </div>
 
                   <div className="font-mono text-xs font-semibold text-slate-900">
-                    Value: {formatValue(anomaly.value, unit)} &bull; z={anomaly.zScore}
+                    Value: {formatMetricValue(anomaly.value, unit)} &bull; z={anomaly.zScore}
                   </div>
                 </div>
 

@@ -10,6 +10,9 @@ import { CsvParseError, parseTimeSeriesCsv } from "@/lib/parser";
 import { AnalyzeRequestSchema } from "@/lib/schemas";
 
 const MAX_PAYLOAD_BYTES = 250 * 1024;
+const CACHE_HEADER = "X-Cache";
+const RATE_LIMIT_REMAINING_HEADER = "X-RateLimit-Remaining";
+const RETRY_AFTER_HEADER = "Retry-After";
 
 export const maxDuration = 30;
 
@@ -30,6 +33,10 @@ function extractClientIp(request: Request): string {
   return "unknown";
 }
 
+/**
+ * Handles POST `/api/analyze`: enforces 250 KB cap, IP rate limit, Zod & CSV
+ * validation, SHA-256 LRU caching, and Gemini intelligence with deterministic fallback.
+ */
 export async function POST(request: Request): Promise<NextResponse> {
   // 1. Enforce 250 KB payload cap before rate limiting or parsing.
   const contentLengthHeader = request.headers.get("content-length");
@@ -69,8 +76,8 @@ export async function POST(request: Request): Promise<NextResponse> {
       {
         status: 429,
         headers: {
-          "Retry-After": String(rateStatus.retryAfterSeconds),
-          "X-RateLimit-Remaining": "0",
+          [RETRY_AFTER_HEADER]: String(rateStatus.retryAfterSeconds),
+          [RATE_LIMIT_REMAINING_HEADER]: "0",
         },
       }
     );
@@ -137,8 +144,8 @@ export async function POST(request: Request): Promise<NextResponse> {
       {
         status: 200,
         headers: {
-          "X-Cache": "HIT",
-          "X-RateLimit-Remaining": String(rateStatus.remaining),
+          [CACHE_HEADER]: "HIT",
+          [RATE_LIMIT_REMAINING_HEADER]: String(rateStatus.remaining),
         },
       }
     );
@@ -167,8 +174,8 @@ export async function POST(request: Request): Promise<NextResponse> {
     {
       status: 200,
       headers: {
-        "X-Cache": "MISS",
-        "X-RateLimit-Remaining": String(rateStatus.remaining),
+        [CACHE_HEADER]: "MISS",
+        [RATE_LIMIT_REMAINING_HEADER]: String(rateStatus.remaining),
       },
     }
   );

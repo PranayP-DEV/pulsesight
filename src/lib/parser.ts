@@ -12,6 +12,7 @@ export class CsvParseError extends Error {
 }
 
 const FORMULA_TRIGGER_PATTERN = /^(?:[=+\-@\t\r]| +[=+\-@])/;
+const MIN_CSV_DATA_ROWS = 3;
 
 /**
  * Neutralizes spreadsheet formula injection (CWE-1236) for cells starting
@@ -168,7 +169,7 @@ export function parseTimeSeriesCsv(csvText: string): ParsedCsvRow[] {
     dataRows.push(parsedRow);
   }
 
-  if (dataRows.length < 3) {
+  if (dataRows.length < MIN_CSV_DATA_ROWS) {
     throw new CsvParseError(
       "At least 3 valid data rows are required for statistical analysis."
     );

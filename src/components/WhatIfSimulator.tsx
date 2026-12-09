@@ -1,10 +1,9 @@
 "use client";
 
 import type { ForecastPoint } from "@/lib/analytics";
+import { FOCUS_RING_CLASS, formatMetricValue } from "@/lib/format";
 
 const PRESETS = [-15, 0, 15, 30] as const;
-const FOCUS_RING =
-  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-700";
 
 export interface WhatIfSimulatorProps {
   baselineForecast: readonly ForecastPoint[];
@@ -12,16 +11,6 @@ export interface WhatIfSimulatorProps {
   improvementPercent: number;
   onImprovementChange: (percent: number) => void;
   unit?: string;
-}
-
-function formatMetric(value: number, unit?: string): string {
-  const formatted = Number.isInteger(value)
-    ? value.toLocaleString("en-US")
-    : value.toLocaleString("en-US", { maximumFractionDigits: 2 });
-  if (!unit) return formatted;
-  if (unit === "USD") return `$${formatted}`;
-  if (unit === "%") return `${formatted}%`;
-  return `${formatted} ${unit}`;
 }
 
 export function WhatIfSimulator({
@@ -72,7 +61,7 @@ export function WhatIfSimulator({
           type="button"
           onClick={() => onImprovementChange(0)}
           disabled={improvementPercent === 0}
-          className={`cursor-pointer rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-900 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING}`}
+          className={`cursor-pointer rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-900 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING_CLASS}`}
         >
           Reset (0%)
         </button>
@@ -103,7 +92,7 @@ export function WhatIfSimulator({
             aria-valuemax={40}
             aria-valuenow={improvementPercent}
             aria-valuetext={`${signedPercent} forecast adjustment`}
-            className={`h-2 w-full cursor-pointer appearance-none rounded-lg bg-slate-200 accent-indigo-700 ${FOCUS_RING}`}
+            className={`h-2 w-full cursor-pointer appearance-none rounded-lg bg-slate-200 accent-indigo-700 ${FOCUS_RING_CLASS}`}
           />
           <div className="mt-1 flex justify-between text-xs text-slate-700">
             <span>-30%</span>
@@ -126,7 +115,7 @@ export function WhatIfSimulator({
                 type="button"
                 aria-pressed={active}
                 onClick={() => onImprovementChange(preset)}
-                className={`cursor-pointer rounded-md border px-3 py-1.5 text-xs font-semibold transition-colors ${FOCUS_RING} ${
+                className={`cursor-pointer rounded-md border px-3 py-1.5 text-xs font-semibold transition-colors ${FOCUS_RING_CLASS} ${
                   active
                     ? "border-indigo-700 bg-indigo-700 text-white"
                     : "border-slate-300 bg-white text-slate-900 hover:bg-slate-50"
@@ -147,7 +136,7 @@ export function WhatIfSimulator({
               Horizon End ({simulatedEnd?.date ?? "N/A"})
             </p>
             <p className="mt-1 font-mono text-base font-bold text-slate-900">
-              {simulatedEnd ? formatMetric(simulatedEnd.predicted, unit) : "—"}
+              {simulatedEnd ? formatMetricValue(simulatedEnd.predicted, unit) : "—"}
             </p>
           </div>
           <div>
@@ -164,7 +153,7 @@ export function WhatIfSimulator({
               }`}
             >
               {endDelta > 0 ? "+" : ""}
-              {formatMetric(endDelta, unit)} ({signedPercent})
+              {formatMetricValue(endDelta, unit)} ({signedPercent})
             </p>
           </div>
           <div>
@@ -173,7 +162,7 @@ export function WhatIfSimulator({
             </p>
             <p className="mt-1 font-mono text-base font-bold text-slate-900">
               {avgDelta > 0 ? "+" : ""}
-              {formatMetric(avgDelta, unit)}
+              {formatMetricValue(avgDelta, unit)}
             </p>
           </div>
         </div>

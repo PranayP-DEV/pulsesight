@@ -1,15 +1,18 @@
 import { GoogleGenAI, Type, type Schema } from "@google/genai";
 import type { AnalyticsResult } from "./analytics";
+import { buildDeterministicIntelligence } from "./fallback";
 import {
   IntelligenceOutputSchema,
-  type CrossSourceCorrelation,
-  type IntelligenceOutput,
   type IntelligenceResult,
 } from "./schemas";
+
+export { buildDeterministicIntelligence };
 
 const DEFAULT_MODEL = "gemini-3.5-flash-lite";
 const MAX_NOTES_CHARS = 12_000;
 const GEMINI_TIMEOUT_MS = 25_000;
+const GEMINI_TEMPERATURE = 0.2;
+const MAX_ERROR_LOG_CHARS = 240;
 
 const geminiResponseSchema: Schema = {
   type: Type.OBJECT,
@@ -126,152 +129,25 @@ function buildStatisticalDigest(
   });
 }
 
-function findMatchingNoteLine(date: string, notes: string): string {
-  const lines = notes
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter(Boolean);
-
-  const exactDateMatch = lines.find((line) => line.includes(date));
-  if (exactDateMatch) {
-    return exactDateMatch;
-  }
-
-  const monthDay = date.slice(5);
-  if (monthDay.length >= 4) {
-    const partialMatch = lines.find((line) => line.includes(monthDay));
-    if (partialMatch) {
-      return partialMatch;
-    }
-  }
-
-  return (
-    lines[0] ??
-    "No matching qualitative log entry recorded for this anomaly timestamp."
-  );
-}
-
-/**
- * Deterministic intelligence generator used when GEMINI_API_KEY is absent
- * or an upstream API/validation error occurs.
- */
-export function buildDeterministicIntelligence(
+function buildAnalysisPrompt(
   datasetName: string,
   analytics: AnalyticsResult,
   unstructuredNotes: string
-): IntelligenceOutput {
-  const anomalyCount = analytics.anomalies.length;
-  const criticalCount = analytics.anomalies.filter(
-    (a) => a.severity === "critical"
-  ).length;
+): string {
+  const digest = buildStatisticalDigest(datasetName, analytics);
+  const clippedNotes = unstructuredNotes.trim().slice(0, MAX_NOTES_CHARS);
 
-  const slopeRatio =
-    analytics.mean === 0 ? 0 : analytics.regression.slope / Math.abs(analytics.mean);
-
-  const trendDirection: "improving" | "stable" | "deteriorating" =
-    Math.abs(slopeRatio) < 0.005
-      ? "stable"
-      : analytics.regression.slope > 0
-        ? "improving"
-        : "deteriorating";
-
-  const rawRiskScore = Math.min(
-    100,
-    Math.max(
-      12,
-      Math.round(
-        20 +
-          anomalyCount * 14 +
-          criticalCount * 16 +
-          (trendDirection === "deteriorating" ? 15 : 0)
-      )
-    )
-  );
-
-  const riskLevel: "low" | "moderate" | "high" | "critical" =
-    rawRiskScore >= 75
-      ? "critical"
-      : rawRiskScore >= 50
-        ? "high"
-        : rawRiskScore >= 30
-          ? "moderate"
-          : "low";
-
-  const correlations: CrossSourceCorrelation[] = analytics.anomalies
-    .slice(0, 5)
-    .map((anomaly) => {
-      const evidence = findMatchingNoteLine(anomaly.date, unstructuredNotes);
-      const hasDateMatch = evidence.includes(anomaly.date);
-      return {
-        metricDate: anomaly.date,
-        metricSignal: `${anomaly.severity.toUpperCase()} ${anomaly.direction} (value ${anomaly.value}, z=${anomaly.zScore})`,
-        qualitativeEvidence: evidence,
-        confidence: hasDateMatch ? "high" : "low",
-        explanation: hasDateMatch
-          ? `Log entry on ${anomaly.date} aligns directly with the observed ${anomaly.direction} (${anomaly.zScore} SD from mean ${analytics.mean}).`
-          : `Statistical ${anomaly.direction} detected on ${anomaly.date}; qualitative logs show contextual background rather than a timestamped root cause.`,
-      };
-    });
-
-  if (correlations.length === 0) {
-    correlations.push({
-      metricDate: analytics.dateRange.end,
-      metricSignal: `Baseline variance within normal bounds (mean ${analytics.mean}, SD ${analytics.stdDev})`,
-      qualitativeEvidence: findMatchingNoteLine(
-        analytics.dateRange.end,
-        unstructuredNotes
-      ),
-      confidence: "medium",
-      explanation:
-        "No statistical anomalies exceeded |z| >= 2.0; operational notes reflect steady-state activity.",
-    });
-  }
-
-  const endForecast = analytics.forecast[analytics.forecast.length - 1];
-  const forecastLine = endForecast
-    ? `Projected value by ${endForecast.date} is ${endForecast.predicted} (95% CI: ${endForecast.lower95} to ${endForecast.upper95}).`
-    : "Forecast horizon computed from historical linear trend.";
-
-  return {
-    executiveSummary: `${datasetName} analyzed across ${analytics.rowCount} records (${analytics.dateRange.start} to ${analytics.dateRange.end}) with mean ${analytics.mean} and ${anomalyCount} statistical anomalies (${criticalCount} critical). ${forecastLine}`,
-    crossSourceCorrelations: correlations,
-    riskForecast: {
-      overallRiskScore: rawRiskScore,
-      riskLevel,
-      trendDirection,
-      rationale: `Derived from ${anomalyCount} z-score anomalies (${criticalCount} critical) and a regression slope of ${analytics.regression.slope} per period (R^2=${analytics.regression.rSquared}).`,
-    },
-    recommendedActions: [
-      {
-        priority: criticalCount > 0 ? "P0" : "P1",
-        title: "Audit top statistical anomaly drivers",
-        action:
-          analytics.anomalies[0] !== undefined
-            ? `Investigate operational changes and incident logs around ${analytics.anomalies[0].date} (z=${analytics.anomalies[0].zScore}).`
-            : "Review baseline variance drivers and validate telemetry completeness.",
-        expectedImpact:
-          "Reduces recurrence probability of extreme variance events by isolating root causes.",
-        timeframe: "24-48 hours",
-      },
-      {
-        priority: "P1",
-        title: "Calibrate automated alerting thresholds",
-        action: `Set rolling 7-point baseline monitors with warning alerts at |z| >= 2.0 (mean ${analytics.mean}, SD ${analytics.stdDev}).`,
-        expectedImpact:
-          "Shortens detection latency before multi-day forecast drift compounds.",
-        timeframe: "3-5 days",
-      },
-      {
-        priority: "P2",
-        title: "Test intervention scenarios via What-If modeling",
-        action:
-          "Evaluate +10% to +20% recovery interventions against the 95% prediction interval to lock target KPIs.",
-        expectedImpact:
-          "Establishes measurable recovery milestones for the upcoming forecast horizon.",
-        timeframe: "1-2 weeks",
-      },
-    ],
-  };
+  return [
+    "You are PulseSight, an operational intelligence and forecasting analyst.",
+    "Correlate the quantitative statistical digest with the unstructured qualitative notes.",
+    "Ground every date, value, z-score, and note reference strictly in the provided inputs.",
+    "",
+    "STATISTICAL DIGEST (JSON):",
+    digest,
+    "",
+    "UNSTRUCTURED NOTES / LOGS:",
+    clippedNotes || "(No unstructured notes provided.)",
+  ].join("\n");
 }
 
 /**
@@ -300,21 +176,7 @@ export async function generateIntelligence(params: {
     };
   }
 
-  const digest = buildStatisticalDigest(datasetName, analytics);
-  const clippedNotes = unstructuredNotes.trim().slice(0, MAX_NOTES_CHARS);
-
-  const prompt = [
-    "You are PulseSight, an operational intelligence and forecasting analyst.",
-    "Correlate the quantitative statistical digest with the unstructured qualitative notes.",
-    "Ground every date, value, z-score, and note reference strictly in the provided inputs.",
-    "",
-    "STATISTICAL DIGEST (JSON):",
-    digest,
-    "",
-    "UNSTRUCTURED NOTES / LOGS:",
-    clippedNotes || "(No unstructured notes provided.)",
-  ].join("\n");
-
+  const prompt = buildAnalysisPrompt(datasetName, analytics, unstructuredNotes);
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), GEMINI_TIMEOUT_MS);
 
@@ -329,7 +191,7 @@ export async function generateIntelligence(params: {
       config: {
         responseMimeType: "application/json",
         responseSchema: geminiResponseSchema,
-        temperature: 0.2,
+        temperature: GEMINI_TEMPERATURE,
         abortSignal: controller.signal,
       },
     });
@@ -366,7 +228,7 @@ export async function generateIntelligence(params: {
     const errName = error instanceof Error ? error.name : "UnknownError";
     const errMsg = error instanceof Error ? error.message : String(error);
     console.warn(
-      `[PulseSight] Gemini call failed (${errName}: ${errMsg.slice(0, 240)}); using deterministic-fallback.`
+      `[PulseSight] Gemini call failed (${errName}: ${errMsg.slice(0, MAX_ERROR_LOG_CHARS)}); using deterministic-fallback.`
     );
     return {
       intelligence: buildDeterministicIntelligence(

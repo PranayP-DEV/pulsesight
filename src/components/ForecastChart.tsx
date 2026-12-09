@@ -2,15 +2,13 @@
 
 import { useState } from "react";
 import type { AnalyticsResult, ForecastPoint } from "@/lib/analytics";
-
-const FOCUS_RING =
-  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-700";
-
-const SVG_WIDTH = 820;
-const SVG_HEIGHT = 340;
-const PAD = { top: 24, right: 24, bottom: 48, left: 68 } as const;
-const PLOT_W = SVG_WIDTH - PAD.left - PAD.right;
-const PLOT_H = SVG_HEIGHT - PAD.top - PAD.bottom;
+import {
+  buildChartGeometry,
+  CHART_PAD,
+  CHART_SVG_HEIGHT,
+  CHART_SVG_WIDTH,
+} from "@/lib/chart-geometry";
+import { FOCUS_RING_CLASS, formatMetricValue } from "@/lib/format";
 
 export interface ForecastChartProps {
   analytics: AnalyticsResult;
@@ -26,15 +24,7 @@ interface InspectedPoint {
   detailText: string;
 }
 
-function formatNumber(value: number, unit?: string): string {
-  const formatted = Number.isInteger(value)
-    ? value.toLocaleString("en-US")
-    : value.toLocaleString("en-US", { maximumFractionDigits: 2 });
-  if (!unit) return formatted;
-  if (unit === "USD") return `$${formatted}`;
-  if (unit === "%") return `${formatted}%`;
-  return `${formatted} ${unit}`;
-}
+const PLOT_HEIGHT = CHART_SVG_HEIGHT - CHART_PAD.top - CHART_PAD.bottom;
 
 export function ForecastChart({
   analytics,
@@ -46,112 +36,12 @@ export function ForecastChart({
   const [inspected, setInspected] = useState<InspectedPoint | null>(null);
 
   const hasWhatIf = improvementPercent !== 0;
-  const histCount = analytics.series.length;
-  const forecastCount = analytics.forecast.length;
-  const totalCount = Math.max(1, histCount + forecastCount);
+  const geo = buildChartGeometry(analytics, simulatedForecast, hasWhatIf);
 
-  const allYValues: number[] = [];
-  for (const pt of analytics.series) {
-    allYValues.push(pt.value, pt.movingAverage7);
-  }
-  for (const f of analytics.forecast) {
-    allYValues.push(f.predicted, f.lower95, f.upper95);
-  }
-  if (hasWhatIf) {
-    for (const s of simulatedForecast) {
-      allYValues.push(s.predicted);
-    }
-  }
-
-  const rawMin = allYValues.length > 0 ? Math.min(...allYValues) : 0;
-  const rawMax = allYValues.length > 0 ? Math.max(...allYValues) : 100;
-  const span = rawMax - rawMin || Math.abs(rawMax) * 0.1 || 10;
-  const yMin = rawMin - span * 0.08;
-  const yMax = rawMax + span * 0.08;
-  const ySpan = yMax - yMin || 1;
-
-  const xAt = (idx: number): number => {
-    if (totalCount <= 1) return PAD.left + PLOT_W / 2;
-    return PAD.left + (idx / (totalCount - 1)) * PLOT_W;
-  };
-
-  const yAt = (val: number): number =>
-    PAD.top + PLOT_H - ((val - yMin) / ySpan) * PLOT_H;
-
-  const historicalPath = analytics.series
-    .map((pt, idx) => `${idx === 0 ? "M" : "L"}${xAt(idx).toFixed(1)},${yAt(pt.value).toFixed(1)}`)
-    .join(" ");
-
-  const movingAvgPath = analytics.series
-    .map(
-      (pt, idx) =>
-        `${idx === 0 ? "M" : "L"}${xAt(idx).toFixed(1)},${yAt(pt.movingAverage7).toFixed(1)}`
-    )
-    .join(" ");
-
-  const lastHist = analytics.series[histCount - 1];
-  const lastHistX = xAt(Math.max(0, histCount - 1));
-  const lastHistY = yAt(lastHist?.value ?? 0);
-
-  const forecastPath =
-    analytics.forecast.length > 0
-      ? [
-          `M${lastHistX.toFixed(1)},${lastHistY.toFixed(1)}`,
-          ...analytics.forecast.map(
-            (pt, idx) =>
-              `L${xAt(histCount + idx).toFixed(1)},${yAt(pt.predicted).toFixed(1)}`
-          ),
-        ].join(" ")
-      : "";
-
-  const whatIfPath =
-    hasWhatIf && simulatedForecast.length > 0
-      ? [
-          `M${lastHistX.toFixed(1)},${lastHistY.toFixed(1)}`,
-          ...simulatedForecast.map(
-            (pt, idx) =>
-              `L${xAt(histCount + idx).toFixed(1)},${yAt(pt.predicted).toFixed(1)}`
-          ),
-        ].join(" ")
-      : "";
-
-  const ciPolygonPoints = (() => {
-    if (analytics.forecast.length === 0) return "";
-    const upperPts = analytics.forecast.map(
-      (pt, idx) => `${xAt(histCount + idx).toFixed(1)},${yAt(pt.upper95).toFixed(1)}`
-    );
-    const lowerPts = [...analytics.forecast]
-      .reverse()
-      .map((pt, revIdx) => {
-        const idx = analytics.forecast.length - 1 - revIdx;
-        return `${xAt(histCount + idx).toFixed(1)},${yAt(pt.lower95).toFixed(1)}`;
-      });
-    return [...upperPts, ...lowerPts].join(" ");
-  })();
-
-  const yTicks = [0, 0.25, 0.5, 0.75, 1].map((t) => {
-    const val = yMin + t * ySpan;
-    return { val, y: yAt(val) };
-  });
-
-  const xLabelIndices = Array.from(
-    new Set([
-      0,
-      Math.floor((histCount - 1) / 2),
-      Math.max(0, histCount - 1),
-      totalCount - 1,
-    ])
-  ).filter((idx) => idx >= 0 && idx < totalCount);
-
-  const getDateLabel = (idx: number): string => {
-    if (idx < histCount) {
-      return analytics.series[idx]?.date ?? "";
-    }
-    return analytics.forecast[idx - histCount]?.date ?? "";
-  };
-
-  const chartAriaLabel = `Time-series and ${forecastCount}-day forecast chart showing ${histCount} historical points, ${analytics.anomalies.length} detected anomalies, and 95% confidence interval${
-    hasWhatIf ? ` with ${improvementPercent > 0 ? "+" : ""}${improvementPercent}% What-If overlay` : ""
+  const chartAriaLabel = `Time-series and ${geo.forecastCount}-day forecast chart showing ${geo.histCount} historical points, ${analytics.anomalies.length} detected anomalies, and 95% confidence interval${
+    hasWhatIf
+      ? ` with ${improvementPercent > 0 ? "+" : ""}${improvementPercent}% What-If overlay`
+      : ""
   }.`;
 
   return (
@@ -168,7 +58,7 @@ export function ForecastChart({
             Forecast Trajectory &amp; Anomaly Timeline
           </h2>
           <p className="text-sm text-slate-700">
-            Historical baseline, 7-point moving average, z-score anomalies, and {forecastCount}-day 95% CI projection.
+            Historical baseline, 7-point moving average, z-score anomalies, and {geo.forecastCount}-day 95% CI projection.
           </p>
         </div>
 
@@ -178,7 +68,7 @@ export function ForecastChart({
           onClick={() =>
             setViewMode((prev) => (prev === "chart" ? "table" : "chart"))
           }
-          className={`inline-flex cursor-pointer items-center gap-2 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-900 hover:bg-slate-50 ${FOCUS_RING}`}
+          className={`inline-flex cursor-pointer items-center gap-2 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-900 hover:bg-slate-50 ${FOCUS_RING_CLASS}`}
         >
           {viewMode === "chart" ? "Data Table View" : "Chart View"}
         </button>
@@ -195,44 +85,20 @@ export function ForecastChart({
             </span>
             <span className="inline-flex items-center gap-2">
               <svg aria-hidden="true" width="20" height="8" viewBox="0 0 20 8">
-                <line
-                  x1="0"
-                  y1="4"
-                  x2="20"
-                  y2="4"
-                  stroke="#475569"
-                  strokeWidth="2"
-                  strokeDasharray="4 3"
-                />
+                <line x1="0" y1="4" x2="20" y2="4" stroke="#475569" strokeWidth="2" strokeDasharray="4 3" />
               </svg>
               7-Pt Moving Avg
             </span>
             <span className="inline-flex items-center gap-2">
               <svg aria-hidden="true" width="20" height="8" viewBox="0 0 20 8">
-                <line
-                  x1="0"
-                  y1="4"
-                  x2="20"
-                  y2="4"
-                  stroke="#047857"
-                  strokeWidth="2.5"
-                  strokeDasharray="5 3"
-                />
+                <line x1="0" y1="4" x2="20" y2="4" stroke="#047857" strokeWidth="2.5" strokeDasharray="5 3" />
               </svg>
               Linear Forecast (95% CI)
             </span>
             {hasWhatIf ? (
               <span className="inline-flex items-center gap-2">
                 <svg aria-hidden="true" width="20" height="8" viewBox="0 0 20 8">
-                  <line
-                    x1="0"
-                    y1="4"
-                    x2="20"
-                    y2="4"
-                    stroke="#6d28d9"
-                    strokeWidth="2.5"
-                    strokeDasharray="2 3"
-                  />
+                  <line x1="0" y1="4" x2="20" y2="4" stroke="#6d28d9" strokeWidth="2.5" strokeDasharray="2 3" />
                 </svg>
                 What-If ({improvementPercent > 0 ? "+" : ""}
                 {improvementPercent}%)
@@ -256,105 +122,66 @@ export function ForecastChart({
             <svg
               role="img"
               aria-label={chartAriaLabel}
-              viewBox={`0 0 ${SVG_WIDTH} ${SVG_HEIGHT}`}
+              viewBox={`0 0 ${CHART_SVG_WIDTH} ${CHART_SVG_HEIGHT}`}
               className="h-auto w-full min-w-[540px]"
             >
               <title>PulseSight Forecast and Anomaly Chart</title>
               <desc>{chartAriaLabel}</desc>
 
-              {/* Horizontal grid lines & Y axis labels */}
-              {yTicks.map((tick, idx) => (
+              {geo.yTicks.map((tick, idx) => (
                 <g key={idx}>
                   <line
-                    x1={PAD.left}
+                    x1={CHART_PAD.left}
                     y1={tick.y}
-                    x2={SVG_WIDTH - PAD.right}
+                    x2={CHART_SVG_WIDTH - CHART_PAD.right}
                     y2={tick.y}
                     stroke="#e2e8f0"
                     strokeWidth="1"
                   />
                   <text
-                    x={PAD.left - 8}
+                    x={CHART_PAD.left - 8}
                     y={tick.y + 4}
                     textAnchor="end"
                     fontSize="11"
                     fill="#334155"
                   >
-                    {formatNumber(Math.round(tick.val * 100) / 100)}
+                    {formatMetricValue(Math.round(tick.val * 100) / 100)}
                   </text>
                 </g>
               ))}
 
-              {/* Historical -> Forecast divider */}
-              {histCount > 0 ? (
+              {geo.histCount > 0 ? (
                 <line
-                  x1={lastHistX}
-                  y1={PAD.top}
-                  x2={lastHistX}
-                  y2={PAD.top + PLOT_H}
+                  x1={geo.lastHistX}
+                  y1={CHART_PAD.top}
+                  x2={geo.lastHistX}
+                  y2={CHART_PAD.top + PLOT_HEIGHT}
                   stroke="#94a3b8"
                   strokeWidth="1"
                   strokeDasharray="3 3"
                 />
               ) : null}
 
-              {/* 95% confidence band */}
-              {ciPolygonPoints ? (
-                <polygon
-                  points={ciPolygonPoints}
-                  fill="#059669"
-                  fillOpacity="0.14"
-                />
+              {geo.ciPolygonPoints ? (
+                <polygon points={geo.ciPolygonPoints} fill="#059669" fillOpacity="0.14" />
+              ) : null}
+              {geo.movingAvgPath ? (
+                <path d={geo.movingAvgPath} fill="none" stroke="#475569" strokeWidth="1.75" strokeDasharray="6 4" />
+              ) : null}
+              {geo.historicalPath ? (
+                <path d={geo.historicalPath} fill="none" stroke="#4338ca" strokeWidth="2.5" />
+              ) : null}
+              {geo.forecastPath ? (
+                <path d={geo.forecastPath} fill="none" stroke="#047857" strokeWidth="2.5" strokeDasharray="5 4" />
+              ) : null}
+              {geo.whatIfPath ? (
+                <path d={geo.whatIfPath} fill="none" stroke="#6d28d9" strokeWidth="2.5" strokeDasharray="2 3" />
               ) : null}
 
-              {/* 7-point moving average */}
-              {movingAvgPath ? (
-                <path
-                  d={movingAvgPath}
-                  fill="none"
-                  stroke="#475569"
-                  strokeWidth="1.75"
-                  strokeDasharray="6 4"
-                />
-              ) : null}
-
-              {/* Historical line */}
-              {historicalPath ? (
-                <path
-                  d={historicalPath}
-                  fill="none"
-                  stroke="#4338ca"
-                  strokeWidth="2.5"
-                />
-              ) : null}
-
-              {/* Baseline linear forecast */}
-              {forecastPath ? (
-                <path
-                  d={forecastPath}
-                  fill="none"
-                  stroke="#047857"
-                  strokeWidth="2.5"
-                  strokeDasharray="5 4"
-                />
-              ) : null}
-
-              {/* Simulated What-If overlay */}
-              {whatIfPath ? (
-                <path
-                  d={whatIfPath}
-                  fill="none"
-                  stroke="#6d28d9"
-                  strokeWidth="2.5"
-                  strokeDasharray="2 3"
-                />
-              ) : null}
-
-              {/* Interactive historical points + anomaly markers */}
               {analytics.series.map((pt, idx) => {
-                const cx = xAt(idx);
-                const cy = yAt(pt.value);
-                const label = `${pt.date}: ${formatNumber(pt.value, unit)}, z=${pt.zScore}`;
+                const cx = geo.xAt(idx);
+                const cy = geo.yAt(pt.value);
+                const label = `${pt.date}: ${formatMetricValue(pt.value, unit)}, z=${pt.zScore}`;
                 const onInspect = () =>
                   setInspected({
                     date: pt.date,
@@ -362,8 +189,8 @@ export function ForecastChart({
                       pt.anomalySeverity === "none"
                         ? "Historical"
                         : `${pt.anomalySeverity.toUpperCase()} Anomaly`,
-                    valueText: formatNumber(pt.value, unit),
-                    detailText: `7-pt MA: ${formatNumber(pt.movingAverage7, unit)} • z-score: ${pt.zScore}`,
+                    valueText: formatMetricValue(pt.value, unit),
+                    detailText: `7-pt MA: ${formatMetricValue(pt.movingAverage7, unit)} • z-score: ${pt.zScore}`,
                   });
 
                 if (pt.anomalySeverity === "critical") {
@@ -418,19 +245,18 @@ export function ForecastChart({
                 );
               })}
 
-              {/* Interactive forecast points */}
               {analytics.forecast.map((pt, idx) => {
                 const simPt = simulatedForecast[idx];
-                const cx = xAt(histCount + idx);
-                const cy = yAt(pt.predicted);
+                const cx = geo.xAt(geo.histCount + idx);
+                const cy = geo.yAt(pt.predicted);
                 const onInspect = () =>
                   setInspected({
                     date: pt.date,
                     kind: "Forecast",
-                    valueText: formatNumber(pt.predicted, unit),
-                    detailText: `95% CI: [${formatNumber(pt.lower95, unit)}, ${formatNumber(pt.upper95, unit)}]${
+                    valueText: formatMetricValue(pt.predicted, unit),
+                    detailText: `95% CI: [${formatMetricValue(pt.lower95, unit)}, ${formatMetricValue(pt.upper95, unit)}]${
                       hasWhatIf && simPt
-                        ? ` • What-If: ${formatNumber(simPt.predicted, unit)}`
+                        ? ` • What-If: ${formatMetricValue(simPt.predicted, unit)}`
                         : ""
                     }`,
                   });
@@ -443,7 +269,7 @@ export function ForecastChart({
                     r={3.5}
                     fill="#047857"
                     tabIndex={0}
-                    aria-label={`Forecast ${pt.date}: ${formatNumber(pt.predicted, unit)}`}
+                    aria-label={`Forecast ${pt.date}: ${formatMetricValue(pt.predicted, unit)}`}
                     onMouseEnter={onInspect}
                     onFocus={onInspect}
                     className="cursor-pointer opacity-80 hover:opacity-100 focus:opacity-100 outline-none"
@@ -451,17 +277,16 @@ export function ForecastChart({
                 );
               })}
 
-              {/* X-axis labels */}
-              {xLabelIndices.map((idx) => (
+              {geo.xLabels.map((item) => (
                 <text
-                  key={`x-${idx}`}
-                  x={xAt(idx)}
-                  y={SVG_HEIGHT - 14}
+                  key={`x-${item.index}`}
+                  x={item.x}
+                  y={CHART_SVG_HEIGHT - 14}
                   textAnchor="middle"
                   fontSize="11"
                   fill="#334155"
                 >
-                  {getDateLabel(idx)}
+                  {item.label}
                 </text>
               ))}
             </svg>
@@ -490,25 +315,15 @@ export function ForecastChart({
         <div className="overflow-x-auto rounded-lg border border-slate-200">
           <table className="min-w-full divide-y divide-slate-200 text-left text-xs">
             <caption className="bg-slate-50 px-4 py-2.5 text-left text-xs font-semibold text-slate-900">
-              Historical Time-Series, {forecastCount}-Day Forecast, and What-If Values
+              Historical Time-Series, {geo.forecastCount}-Day Forecast, and What-If Values
             </caption>
             <thead className="bg-slate-100 text-slate-900">
               <tr>
-                <th scope="col" className="px-3.5 py-2.5 font-semibold">
-                  Date
-                </th>
-                <th scope="col" className="px-3.5 py-2.5 font-semibold">
-                  Type
-                </th>
-                <th scope="col" className="px-3.5 py-2.5 font-semibold">
-                  Value
-                </th>
-                <th scope="col" className="px-3.5 py-2.5 font-semibold">
-                  Moving Avg / 95% CI
-                </th>
-                <th scope="col" className="px-3.5 py-2.5 font-semibold">
-                  Anomaly Status
-                </th>
+                <th scope="col" className="px-3.5 py-2.5 font-semibold">Date</th>
+                <th scope="col" className="px-3.5 py-2.5 font-semibold">Type</th>
+                <th scope="col" className="px-3.5 py-2.5 font-semibold">Value</th>
+                <th scope="col" className="px-3.5 py-2.5 font-semibold">Moving Avg / 95% CI</th>
+                <th scope="col" className="px-3.5 py-2.5 font-semibold">Anomaly Status</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200 bg-white text-slate-900">
@@ -517,10 +332,10 @@ export function ForecastChart({
                   <td className="px-3.5 py-2 font-mono">{pt.date}</td>
                   <td className="px-3.5 py-2">Historical</td>
                   <td className="px-3.5 py-2 font-mono font-medium">
-                    {formatNumber(pt.value, unit)}
+                    {formatMetricValue(pt.value, unit)}
                   </td>
                   <td className="px-3.5 py-2 font-mono text-slate-700">
-                    MA7: {formatNumber(pt.movingAverage7, unit)}
+                    MA7: {formatMetricValue(pt.movingAverage7, unit)}
                   </td>
                   <td className="px-3.5 py-2">
                     {pt.anomalySeverity === "critical" ? (
@@ -546,16 +361,16 @@ export function ForecastChart({
                       {hasWhatIf ? "Forecast / What-If" : "Forecast"}
                     </td>
                     <td className="px-3.5 py-2 font-mono font-medium">
-                      {formatNumber(pt.predicted, unit)}
+                      {formatMetricValue(pt.predicted, unit)}
                       {hasWhatIf && simPt ? (
                         <span className="ml-2 text-indigo-700">
-                          (What-If: {formatNumber(simPt.predicted, unit)})
+                          (What-If: {formatMetricValue(simPt.predicted, unit)})
                         </span>
                       ) : null}
                     </td>
                     <td className="px-3.5 py-2 font-mono text-slate-700">
-                      95% CI: {formatNumber(pt.lower95, unit)} to{" "}
-                      {formatNumber(pt.upper95, unit)}
+                      95% CI: {formatMetricValue(pt.lower95, unit)} to{" "}
+                      {formatMetricValue(pt.upper95, unit)}
                     </td>
                     <td className="px-3.5 py-2 text-slate-700">Projected</td>
                   </tr>

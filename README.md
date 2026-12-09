@@ -17,8 +17,8 @@ PulseSight fuses quantitative CSV time-series data with unstructured operational
    Computes mean, sample standard deviation, 7-point trailing moving average, z-score anomalies (`|z| >= 2.0` warning, `|z| >= 2.8` critical), least-squares linear regression forecasts (3–30 day horizon, default 14) with 95% prediction intervals, and pure client-side `simulateWhatIf`.
 3. **Hardened API, Cache & Rate Limiter (`src/lib/cache.ts`, `src/app/api/analyze/route.ts`)**
    Enforces a 250 KB payload cap, per-IP sliding-window rate limiting (`analyzeRateLimiter`), Zod validation, `maxDuration = 30`, and a bounded 50-entry SHA-256 LRU cache (`analysisCache`) returning `X-Cache: HIT` or `X-Cache: MISS`.
-4. **Structured AI Synthesis & Fallback (`src/lib/gemini.ts`, `src/lib/schemas.ts`)**
-   Calls `GoogleGenAI` (`@google/genai`, `gemini-3.5-flash-lite`, 25s timeout) server-side with only the compact statistical digest and clipped notes (`<= 12,000` chars), enforcing `responseMimeType: "application/json"`, `responseSchema`, and `IntelligenceOutputSchema` Zod validation. Falls back to `deterministic-fallback` when `GEMINI_API_KEY` is absent or an API/validation error occurs.
+4. **Structured AI Synthesis & Fallback (`src/lib/gemini.ts`, `src/lib/fallback.ts`, `src/lib/schemas.ts`)**
+   Calls `GoogleGenAI` (`@google/genai`, `gemini-3.5-flash-lite`, 25s timeout) server-side with only the compact statistical digest and clipped notes (`<= 12,000` chars), enforcing `responseMimeType: "application/json"`, `responseSchema`, and `IntelligenceOutputSchema` Zod validation. Falls back to `deterministic-fallback` (`src/lib/fallback.ts`) when `GEMINI_API_KEY` is absent or an API/validation error occurs.
 
 ---
 
@@ -56,8 +56,8 @@ PulseSight fuses quantitative CSV time-series data with unstructured operational
 
 | Check | Command | Verified Result |
 | --- | --- | --- |
-| Unit, API & A11y Tests | `npm test` | Passed — 4 suites, 24/24 tests (`tests/parser.test.ts`, `tests/analytics.test.ts`, `tests/api-analyze.test.ts`, `tests/accessibility.test.tsx`) |
-| Domain Coverage (`src/lib/`) | `npm run test:coverage` | Passed — 90.09% statements, 72.46% branches, 86.04% functions, 90.72% lines |
+| Unit, API & A11y Tests | `npm test` | Passed — 5 suites, 28/28 tests (`tests/parser.test.ts`, `tests/analytics.test.ts`, `tests/cache-fallback.test.ts`, `tests/api-analyze.test.ts`, `tests/accessibility.test.tsx`) |
+| Domain Coverage (`src/lib/`) | `npm run test:coverage` | Passed — 93.11% statements, 72.18% branches, 92.06% functions, 93.85% lines |
 | TypeScript Strict Check | `npx tsc --noEmit` | Passed — exit 0 (`strict: true`, `noUncheckedIndexedAccess: true`) |
 | ESLint | `npm run lint` | Passed — exit 0 (0 errors, 0 warnings) |
 | Production Build | `npm run build` | Passed — exit 0 (`/` static, `/api/analyze` dynamic) |

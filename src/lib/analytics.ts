@@ -1,5 +1,14 @@
 import type { ParsedCsvRow } from "./parser";
 
+const MIN_ANALYTICS_ROWS = 3;
+const MOVING_AVERAGE_WINDOW = 7;
+const DEFAULT_FORECAST_HORIZON = 14;
+const Z_SCORE_WARNING_THRESHOLD = 2.0;
+const Z_SCORE_CRITICAL_THRESHOLD = 2.8;
+const Z_CONFIDENCE_95 = 1.96;
+const MS_PER_DAY = 86_400_000;
+const ROUND_PRECISION_FACTOR = 10_000;
+
 export type AnomalySeverity = "none" | "warning" | "critical";
 
 export interface HistoricalPoint {
@@ -55,7 +64,7 @@ export interface AnalyticsResult {
 }
 
 function round4(value: number): number {
-  return Math.round(value * 10_000) / 10_000;
+  return Math.round(value * ROUND_PRECISION_FACTOR) / ROUND_PRECISION_FACTOR;
 }
 
 function sortRowsChronologically(rows: ParsedCsvRow[]): ParsedCsvRow[] {
@@ -79,7 +88,7 @@ function addDaysToDateLabel(lastDate: string, daysToAdd: number): string {
     if (!Number.isFinite(parsed)) {
       return `T+${daysToAdd}`;
     }
-    const nextDate = new Date(parsed + daysToAdd * 86_400_000);
+    const nextDate = new Date(parsed + daysToAdd * MS_PER_DAY);
     return nextDate.toISOString().slice(0, 10);
   }
 
@@ -92,10 +101,10 @@ function addDaysToDateLabel(lastDate: string, daysToAdd: number): string {
 
 function classifyZScore(zScore: number): AnomalySeverity {
   const absZ = Math.abs(zScore);
-  if (absZ >= 2.8) {
+  if (absZ >= Z_SCORE_CRITICAL_THRESHOLD) {
     return "critical";
   }
-  if (absZ >= 2.0) {
+  if (absZ >= Z_SCORE_WARNING_THRESHOLD) {
     return "warning";
   }
   return "none";
@@ -107,9 +116,9 @@ function classifyZScore(zScore: number): AnomalySeverity {
  */
 export function computeAnalytics(
   rows: ParsedCsvRow[],
-  horizonDays = 14
+  horizonDays = DEFAULT_FORECAST_HORIZON
 ): AnalyticsResult {
-  if (rows.length < 3) {
+  if (rows.length < MIN_ANALYTICS_ROWS) {
     throw new Error("At least 3 rows are required to compute analytics.");
   }
 
@@ -169,7 +178,7 @@ export function computeAnalytics(
     const row = ordered[i];
     if (!row) continue;
 
-    const windowStart = Math.max(0, i - 6);
+    const windowStart = Math.max(0, i - (MOVING_AVERAGE_WINDOW - 1));
     let windowSum = 0;
     const windowLen = i - windowStart + 1;
     for (let j = windowStart; j <= i; j += 1) {
@@ -218,7 +227,7 @@ export function computeAnalytics(
     const predicted = slope * xNext + intercept;
     const leverage = denom === 0 ? 0 : Math.pow(xNext - xMean, 2) / denom;
     const se = residualStdError * Math.sqrt(1 + 1 / n + leverage);
-    const margin = 1.96 * se;
+    const margin = Z_CONFIDENCE_95 * se;
 
     forecast.push({
       step: h,

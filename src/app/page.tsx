@@ -6,59 +6,11 @@ import { AnomalyFeed } from "@/components/AnomalyFeed";
 import { DataInputPanel } from "@/components/DataInputPanel";
 import { ForecastChart } from "@/components/ForecastChart";
 import { WhatIfSimulator } from "@/components/WhatIfSimulator";
-import { simulateWhatIf, type AnalyticsResult } from "@/lib/analytics";
+import { simulateWhatIf } from "@/lib/analytics";
+import { postAnalyze, type AnalyzeApiResponse } from "@/lib/api-client";
 import { DEMO_DATASETS, type DemoDataset } from "@/lib/demo-datasets";
-import type { IntelligenceMode, IntelligenceOutput } from "@/lib/schemas";
-
-interface AnalyzeApiResponse {
-  analytics: AnalyticsResult;
-  intelligence: IntelligenceOutput;
-  meta: {
-    datasetName: string;
-    horizonDays: number;
-    mode: IntelligenceMode;
-    cached: boolean;
-  };
-}
-
-interface ApiErrorPayload {
-  error?: string;
-  details?: Array<{ path: string; message: string }>;
-}
 
 const INITIAL_SCENARIO = DEMO_DATASETS[0];
-
-async function postAnalyze(
-  payload: {
-    datasetName: string;
-    csvText: string;
-    unstructuredNotes: string;
-    horizonDays: number;
-  },
-  signal: AbortSignal
-): Promise<{ ok: true; data: AnalyzeApiResponse } | { ok: false; error: string }> {
-  const response = await fetch("/api/analyze", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
-    signal,
-  });
-
-  const data = (await response.json()) as AnalyzeApiResponse | ApiErrorPayload;
-  if (!response.ok || !("analytics" in data)) {
-    const errPayload = data as ApiErrorPayload;
-    const detailText = errPayload.details?.[0]?.message;
-    return {
-      ok: false,
-      error:
-        detailText ??
-        errPayload.error ??
-        `Analysis request failed (HTTP ${response.status}).`,
-    };
-  }
-
-  return { ok: true, data };
-}
 
 export default function DashboardPage() {
   const [selectedScenarioId, setSelectedScenarioId] = useState<string | null>(
