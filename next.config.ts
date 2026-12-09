@@ -16,6 +16,9 @@ const cspHeader = [
 ].join("; ");
 
 const nextConfig: NextConfig = {
+  experimental: {
+    turbopackPluginRuntimeStrategy: "forceWorkerThreads",
+  },
   async headers() {
     return [
       {
