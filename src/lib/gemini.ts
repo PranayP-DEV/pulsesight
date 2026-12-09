@@ -7,7 +7,7 @@ import {
   type IntelligenceResult,
 } from "./schemas";
 
-const DEFAULT_MODEL = "gemini-2.5-flash";
+const DEFAULT_MODEL = "gemini-3.5-flash-lite";
 const MAX_NOTES_CHARS = 12_000;
 
 const geminiResponseSchema: Schema = {
@@ -331,14 +331,32 @@ export async function generateIntelligence(params: {
     const parsedJson: unknown = JSON.parse(rawText);
     const validated = IntelligenceOutputSchema.safeParse(parsedJson);
     if (!validated.success) {
-      throw new Error("Gemini output failed schema validation.");
+      const issuePaths = validated.error.issues
+        .map((issue) => issue.path.join(".") || "root")
+        .join(", ");
+      console.warn(
+        `[PulseSight] Gemini output schema validation failed (${issuePaths}); using deterministic-fallback.`
+      );
+      return {
+        intelligence: buildDeterministicIntelligence(
+          datasetName,
+          analytics,
+          unstructuredNotes
+        ),
+        mode: "deterministic-fallback",
+      };
     }
 
     return {
       intelligence: validated.data,
       mode: "gemini",
     };
-  } catch {
+  } catch (error) {
+    const errName = error instanceof Error ? error.name : "UnknownError";
+    const errMsg = error instanceof Error ? error.message : String(error);
+    console.warn(
+      `[PulseSight] Gemini call failed (${errName}: ${errMsg.slice(0, 240)}); using deterministic-fallback.`
+    );
     return {
       intelligence: buildDeterministicIntelligence(
         datasetName,
