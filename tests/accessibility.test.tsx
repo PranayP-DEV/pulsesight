@@ -7,6 +7,7 @@ import { ForecastChart } from "@/components/ForecastChart";
 import { WhatIfSimulator } from "@/components/WhatIfSimulator";
 import { computeAnalytics, simulateWhatIf } from "@/lib/analytics";
 import { DEMO_DATASETS } from "@/lib/demo-datasets";
+import { formatMetricValue } from "@/lib/format";
 import { parseTimeSeriesCsv } from "@/lib/parser";
 import type { IntelligenceOutput } from "@/lib/schemas";
 
@@ -166,9 +167,42 @@ describe("WhatIfSimulator accessibility", () => {
     fireEvent.click(presetBtn);
     expect(onChange).toHaveBeenCalledWith(30);
 
+    const plus20Btn = screen.getByRole("button", { name: "+20%" });
+    fireEvent.click(plus20Btn);
+    expect(onChange).toHaveBeenCalledWith(20);
+
     const liveRegion = container.querySelector('[aria-live="polite"]');
     expect(liveRegion).not.toBeNull();
     expect(liveRegion).toHaveTextContent(/\+15%/);
+  });
+
+  it("updates projected end value cleanly when clicking a What-If preset button in stateful wrapper", () => {
+    const baseline = SAMPLE_ANALYTICS.forecast;
+    const baseEnd = baseline[baseline.length - 1]!.predicted;
+    const sim20 = simulateWhatIf(baseline, 20);
+    const simEnd20 = sim20[sim20.length - 1]!.predicted;
+
+    const { rerender } = render(
+      <WhatIfSimulator
+        baselineForecast={baseline}
+        simulatedForecast={baseline}
+        improvementPercent={0}
+        onImprovementChange={vi.fn()}
+        unit="USD"
+      />
+    );
+    expect(screen.getByText(formatMetricValue(baseEnd, "USD"))).toBeInTheDocument();
+
+    rerender(
+      <WhatIfSimulator
+        baselineForecast={baseline}
+        simulatedForecast={sim20}
+        improvementPercent={20}
+        onImprovementChange={vi.fn()}
+        unit="USD"
+      />
+    );
+    expect(screen.getByText(formatMetricValue(simEnd20, "USD"))).toBeInTheDocument();
   });
 });
 

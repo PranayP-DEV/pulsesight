@@ -1,11 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ActionPlanPanel } from "@/components/ActionPlanPanel";
-import { AnomalyFeed } from "@/components/AnomalyFeed";
 import { DataInputPanel } from "@/components/DataInputPanel";
-import { ForecastChart } from "@/components/ForecastChart";
-import { WhatIfSimulator } from "@/components/WhatIfSimulator";
+import { ResultsDashboard } from "@/components/ResultsDashboard";
 import { simulateWhatIf } from "@/lib/analytics";
 import { postAnalyze, type AnalyzeApiResponse } from "@/lib/api-client";
 import { DEMO_DATASETS, type DemoDataset } from "@/lib/demo-datasets";
@@ -240,88 +237,14 @@ export default function DashboardPage() {
       ) : null}
 
       {result ? (
-        <div className="space-y-6">
-          <section aria-labelledby="kpi-summary-heading">
-            <h2 id="kpi-summary-heading" className="sr-only">
-              Statistical Summary Metrics
-            </h2>
-            <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-              <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
-                <p className="text-xs font-medium text-slate-700">
-                  Baseline Mean ({result.analytics.rowCount} pts)
-                </p>
-                <p className="mt-1 font-mono text-xl font-bold text-slate-900">
-                  {result.analytics.mean.toLocaleString("en-US", {
-                    maximumFractionDigits: 2,
-                  })}
-                </p>
-              </div>
-              <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
-                <p className="text-xs font-medium text-slate-700">
-                  Standard Deviation
-                </p>
-                <p className="mt-1 font-mono text-xl font-bold text-slate-900">
-                  {result.analytics.stdDev.toLocaleString("en-US", {
-                    maximumFractionDigits: 2,
-                  })}
-                </p>
-              </div>
-              <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
-                <p className="text-xs font-medium text-slate-700">
-                  Detected Anomalies
-                </p>
-                <p className="mt-1 font-mono text-xl font-bold text-slate-900">
-                  {result.analytics.anomalies.length}
-                </p>
-              </div>
-              <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
-                <p className="text-xs font-medium text-slate-700">
-                  Trend Slope / R&sup2;
-                </p>
-                <p className="mt-1 font-mono text-xl font-bold text-slate-900">
-                  {result.analytics.regression.slope > 0 ? "+" : ""}
-                  {result.analytics.regression.slope.toLocaleString("en-US", {
-                    maximumFractionDigits: 2,
-                  })}{" "}
-                  <span className="text-xs font-normal text-slate-700">
-                    (R&sup2;={result.analytics.regression.rSquared})
-                  </span>
-                </p>
-              </div>
-            </div>
-          </section>
-
-          <ForecastChart
-            analytics={result.analytics}
-            simulatedForecast={simulatedForecast}
-            improvementPercent={improvementPercent}
-            unit={activeUnit}
-          />
-
-          <WhatIfSimulator
-            baselineForecast={result.analytics.forecast}
-            simulatedForecast={simulatedForecast}
-            improvementPercent={improvementPercent}
-            onImprovementChange={setImprovementPercent}
-            unit={activeUnit}
-          />
-
-          <div
-            aria-live="polite"
-            className="grid grid-cols-1 gap-6 lg:grid-cols-2"
-          >
-            <AnomalyFeed
-              anomalies={result.analytics.anomalies}
-              correlations={result.intelligence.crossSourceCorrelations}
-              unit={activeUnit}
-            />
-            <ActionPlanPanel
-              intelligence={result.intelligence}
-              mode={result.meta.mode}
-              cached={result.meta.cached}
-            />
-          </div>
-        </div>
+        <ResultsDashboard
+          result={result}
+          simulatedForecast={simulatedForecast}
+          improvementPercent={improvementPercent}
+          isLoading={isLoading}
+          unit={activeUnit}
+          onImprovementChange={setImprovementPercent}
+        />
       ) : null}
     </div>
   );

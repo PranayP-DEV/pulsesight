@@ -239,7 +239,8 @@ export function normalizeRawIntelligence(raw: unknown): unknown {
   };
 }
 
-function isTransientGeminiError(error: unknown): boolean {
+/** Returns true when a Gemini SDK error indicates a transient rate-limit or outage. */
+export function isTransientGeminiError(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error);
   return /\b(429|503)\b|RESOURCE_EXHAUSTED|UNAVAILABLE/i.test(message);
 }

@@ -3,7 +3,7 @@
 import type { ForecastPoint } from "@/lib/analytics";
 import { FOCUS_RING_CLASS, formatMetricValue } from "@/lib/format";
 
-const PRESETS = [-15, 0, 15, 30] as const;
+const PRESETS = [-20, -15, 0, 15, 20, 30] as const;
 
 export interface WhatIfSimulatorProps {
   baselineForecast: readonly ForecastPoint[];
@@ -46,7 +46,7 @@ export function WhatIfSimulator({
   return (
     <section
       aria-labelledby="what-if-heading"
-      className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs sm:p-6"
+      className="scroll-mt-20 rounded-xl border border-slate-200 bg-white p-5 shadow-xs sm:p-6"
     >
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
         <div>
@@ -61,7 +61,7 @@ export function WhatIfSimulator({
           type="button"
           onClick={() => onImprovementChange(0)}
           disabled={improvementPercent === 0}
-          className={`cursor-pointer rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-900 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING_CLASS}`}
+          className={`min-h-9 cursor-pointer rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-900 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING_CLASS}`}
         >
           Reset (0%)
         </button>
@@ -115,7 +115,7 @@ export function WhatIfSimulator({
                 type="button"
                 aria-pressed={active}
                 onClick={() => onImprovementChange(preset)}
-                className={`cursor-pointer rounded-md border px-3 py-1.5 text-xs font-semibold transition-colors ${FOCUS_RING_CLASS} ${
+                className={`min-h-9 min-w-9 cursor-pointer rounded-md border px-3 py-1.5 text-xs font-semibold transition-colors ${FOCUS_RING_CLASS} ${
                   active
                     ? "border-indigo-700 bg-indigo-700 text-white"
                     : "border-slate-300 bg-white text-slate-900 hover:bg-slate-50"

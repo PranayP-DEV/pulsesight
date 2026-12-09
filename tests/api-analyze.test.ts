@@ -235,8 +235,24 @@ describe("POST /api/analyze", () => {
     const second = await POST(makeJsonRequest(payload));
     expect(second.status).toBe(200);
     expect(second.headers.get("X-Cache")).toBe("MISS");
+    expect(second.headers.get("Cache-Control")).toBe("no-store");
     const secondBody = (await second.json()) as { meta: { mode: string } };
     expect(secondBody.meta.mode).toBe("gemini");
     expect(mockGenerateContent).toHaveBeenCalledTimes(2);
+  });
+
+  it("returns 415 Unsupported Media Type with Cache-Control: no-store for non-JSON Content-Type", async () => {
+    const req = new Request("http://localhost/api/analyze", {
+      method: "POST",
+      headers: {
+        "Content-Type": "text/plain",
+        "x-forwarded-for": "203.0.113.10",
+      },
+      body: "plain text body",
+    });
+
+    const res = await POST(req);
+    expect(res.status).toBe(415);
+    expect(res.headers.get("Cache-Control")).toBe("no-store");
   });
 });

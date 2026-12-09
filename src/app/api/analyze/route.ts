@@ -11,10 +11,26 @@ import { AnalyzeRequestSchema } from "@/lib/schemas";
 
 const MAX_PAYLOAD_BYTES = 250 * 1024;
 const CACHE_HEADER = "X-Cache";
+const CACHE_CONTROL_HEADER = "Cache-Control";
+const NO_STORE_DIRECTIVE = "no-store";
 const RATE_LIMIT_REMAINING_HEADER = "X-RateLimit-Remaining";
 const RETRY_AFTER_HEADER = "Retry-After";
 
 export const maxDuration = 30;
+
+function jsonNoStore(
+  body: unknown,
+  status: number,
+  headers?: Record<string, string>
+): NextResponse {
+  return NextResponse.json(body, {
+    status,
+    headers: {
+      [CACHE_CONTROL_HEADER]: NO_STORE_DIRECTIVE,
+      ...headers,
+    },
+  });
+}
 
 function extractClientIp(request: Request): string {
   const forwardedFor = request.headers.get("x-forwarded-for");
@@ -34,18 +50,28 @@ function extractClientIp(request: Request): string {
 }
 
 /**
- * Handles POST `/api/analyze`: enforces 250 KB cap, IP rate limit, Zod & CSV
- * validation, SHA-256 LRU caching, and Gemini intelligence with deterministic fallback.
+ * Handles POST `/api/analyze`: enforces JSON Content-Type (415), 250 KB cap (413),
+ * IP rate limit (429), Zod & CSV validation (400), SHA-256 LRU caching, and
+ * Gemini intelligence with deterministic fallback.
  */
 export async function POST(request: Request): Promise<NextResponse> {
+  // 0. Require application/json Content-Type.
+  const contentType = request.headers.get("content-type") ?? "";
+  if (!contentType.toLowerCase().includes("application/json")) {
+    return jsonNoStore(
+      { error: "Content-Type must be application/json." },
+      415
+    );
+  }
+
   // 1. Enforce 250 KB payload cap before rate limiting or parsing.
   const contentLengthHeader = request.headers.get("content-length");
   if (contentLengthHeader) {
     const declaredLength = Number(contentLengthHeader);
     if (Number.isFinite(declaredLength) && declaredLength > MAX_PAYLOAD_BYTES) {
-      return NextResponse.json(
+      return jsonNoStore(
         { error: "Request payload exceeds the 250 KB limit." },
-        { status: 413 }
+        413
       );
     }
   }
@@ -54,16 +80,13 @@ export async function POST(request: Request): Promise<NextResponse> {
   try {
     rawBody = await request.text();
   } catch {
-    return NextResponse.json(
-      { error: "Unable to read request body." },
-      { status: 400 }
-    );
+    return jsonNoStore({ error: "Unable to read request body." }, 400);
   }
 
   if (Buffer.byteLength(rawBody, "utf8") > MAX_PAYLOAD_BYTES) {
-    return NextResponse.json(
+    return jsonNoStore(
       { error: "Request payload exceeds the 250 KB limit." },
-      { status: 413 }
+      413
     );
   }
 
@@ -71,14 +94,12 @@ export async function POST(request: Request): Promise<NextResponse> {
   const clientIp = extractClientIp(request);
   const rateStatus = analyzeRateLimiter.check(clientIp);
   if (!rateStatus.allowed) {
-    return NextResponse.json(
+    return jsonNoStore(
       { error: "Too many analysis requests. Please retry shortly." },
+      429,
       {
-        status: 429,
-        headers: {
-          [RETRY_AFTER_HEADER]: String(rateStatus.retryAfterSeconds),
-          [RATE_LIMIT_REMAINING_HEADER]: "0",
-        },
+        [RETRY_AFTER_HEADER]: String(rateStatus.retryAfterSeconds),
+        [RATE_LIMIT_REMAINING_HEADER]: "0",
       }
     );
   }
@@ -88,10 +109,7 @@ export async function POST(request: Request): Promise<NextResponse> {
   try {
     parsedJson = JSON.parse(rawBody);
   } catch {
-    return NextResponse.json(
-      { error: "Request body must be valid JSON." },
-      { status: 400 }
-    );
+    return jsonNoStore({ error: "Request body must be valid JSON." }, 400);
   }
 
   const validated = AnalyzeRequestSchema.safeParse(parsedJson);
@@ -100,9 +118,9 @@ export async function POST(request: Request): Promise<NextResponse> {
       path: issue.path.length > 0 ? issue.path.join(".") : "body",
       message: issue.message,
     }));
-    return NextResponse.json(
+    return jsonNoStore(
       { error: "Invalid request parameters.", details },
-      { status: 400 }
+      400
     );
   }
 
@@ -114,10 +132,8 @@ export async function POST(request: Request): Promise<NextResponse> {
     rows = parseTimeSeriesCsv(input.csvText);
   } catch (error) {
     const message =
-      error instanceof CsvParseError
-        ? error.message
-        : "Invalid CSV input.";
-    return NextResponse.json({ error: message }, { status: 400 });
+      error instanceof CsvParseError ? error.message : "Invalid CSV input.";
+    return jsonNoStore({ error: message }, 400);
   }
 
   // 5. Check SHA-256 LRU cache; compute analytics + intelligence on miss.
@@ -130,7 +146,7 @@ export async function POST(request: Request): Promise<NextResponse> {
 
   const cached = analysisCache.get(cacheKey);
   if (cached) {
-    return NextResponse.json(
+    return jsonNoStore(
       {
         analytics: cached.analytics,
         intelligence: cached.intelligence,
@@ -141,12 +157,10 @@ export async function POST(request: Request): Promise<NextResponse> {
           cached: true,
         },
       },
+      200,
       {
-        status: 200,
-        headers: {
-          [CACHE_HEADER]: "HIT",
-          [RATE_LIMIT_REMAINING_HEADER]: String(rateStatus.remaining),
-        },
+        [CACHE_HEADER]: "HIT",
+        [RATE_LIMIT_REMAINING_HEADER]: String(rateStatus.remaining),
       }
     );
   }
@@ -162,7 +176,7 @@ export async function POST(request: Request): Promise<NextResponse> {
     analysisCache.set(cacheKey, { analytics, intelligence, mode });
   }
 
-  return NextResponse.json(
+  return jsonNoStore(
     {
       analytics,
       intelligence,
@@ -173,12 +187,10 @@ export async function POST(request: Request): Promise<NextResponse> {
         cached: false,
       },
     },
+    200,
     {
-      status: 200,
-      headers: {
-        [CACHE_HEADER]: "MISS",
-        [RATE_LIMIT_REMAINING_HEADER]: String(rateStatus.remaining),
-      },
+      [CACHE_HEADER]: "MISS",
+      [RATE_LIMIT_REMAINING_HEADER]: String(rateStatus.remaining),
     }
   );
 }

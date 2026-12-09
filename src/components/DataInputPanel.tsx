@@ -1,7 +1,8 @@
 "use client";
 
 import { useState, type ChangeEvent, type FormEvent } from "react";
-import { DEMO_DATASETS, type DemoDataset } from "@/lib/demo-datasets";
+import { ScenarioSelector } from "@/components/ScenarioSelector";
+import type { DemoDataset } from "@/lib/demo-datasets";
 import { FOCUS_RING_CLASS as FOCUS_RING } from "@/lib/format";
 
 const MAX_CSV_BYTES = 200_000;
@@ -97,7 +98,7 @@ export function DataInputPanel({
   return (
     <section
       aria-labelledby="data-input-heading"
-      className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs sm:p-6"
+      className="scroll-mt-20 rounded-xl border border-slate-200 bg-white p-5 shadow-xs sm:p-6"
     >
       <div className="mb-5 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div>
@@ -113,43 +114,15 @@ export function DataInputPanel({
         </div>
       </div>
 
-      <div className="mb-6">
-        <p className="mb-2 text-xs font-semibold tracking-wide text-slate-700 uppercase">
-          Quick-Load Scenarios
-        </p>
-        <div
-          role="group"
-          aria-label="Built-in demonstration scenarios"
-          className="grid grid-cols-1 gap-2.5 sm:grid-cols-3"
-        >
-          {DEMO_DATASETS.map((scenario) => {
-            const isSelected = selectedScenarioId === scenario.id;
-            return (
-              <button
-                key={scenario.id}
-                type="button"
-                aria-pressed={isSelected}
-                disabled={isLoading}
-                onClick={() => {
-                  setFileError(null);
-                  setFormError(null);
-                  onSelectScenario(scenario);
-                }}
-                className={`cursor-pointer rounded-lg border px-3.5 py-2.5 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${FOCUS_RING} ${
-                  isSelected
-                    ? "border-indigo-700 bg-indigo-50 text-slate-900"
-                    : "border-slate-200 bg-slate-50 text-slate-900 hover:border-indigo-400 hover:bg-white"
-                }`}
-              >
-                <span className="block text-sm font-semibold">{scenario.name}</span>
-                <span className="mt-0.5 block text-xs text-slate-700">
-                  {scenario.metricLabel}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-      </div>
+      <ScenarioSelector
+        selectedScenarioId={selectedScenarioId}
+        isLoading={isLoading}
+        onSelect={(scenario) => {
+          setFileError(null);
+          setFormError(null);
+          onSelectScenario(scenario);
+        }}
+      />
 
       <form onSubmit={handleSubmit} noValidate className="space-y-4">
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
@@ -280,7 +253,7 @@ export function DataInputPanel({
             type="submit"
             disabled={isLoading}
             aria-busy={isLoading}
-            className={`inline-flex cursor-pointer items-center gap-2 rounded-lg bg-indigo-700 px-5 py-2.5 text-sm font-semibold text-white shadow-xs transition-colors hover:bg-indigo-800 disabled:cursor-not-allowed disabled:opacity-60 ${FOCUS_RING}`}
+            className={`inline-flex min-h-9 cursor-pointer items-center gap-2 rounded-lg bg-indigo-700 px-5 py-2.5 text-sm font-semibold text-white shadow-xs transition-colors hover:bg-indigo-800 disabled:cursor-not-allowed disabled:opacity-60 ${FOCUS_RING}`}
           >
             <svg
               aria-hidden="true"
